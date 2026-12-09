@@ -91,9 +91,28 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const isEditing = Boolean(editingProject);
+
+  // Filtrado de usuarios: al crear nuevo proyecto NO se muestra ninguno si la búsqueda está vacía
+  const filteredUsers = useMemo(() => {
+    const q = memberFilter.trim().toLowerCase();
+    if (!q) {
+      if (isEditing) {
+        // En modo edición, mostrar únicamente los miembros ya vinculados al proyecto
+        return users.filter((u) => selectedMembers.includes(u.id));
+      }
+      // Al crear nuevo proyecto, lista vacía hasta que el usuario empiece a buscar
+      return [];
+    }
+    return users.filter(
+      (u) =>
+        u.isActive !== false &&
+        ((u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q))
+    );
+  }, [users, memberFilter, isEditing, selectedMembers]);
+
   if (!isOpen) return null;
 
-  const isEditing = Boolean(editingProject);
   const isDefaultProject = editingProject?.id === 'proj-default';
   const canDelete =
     isEditing &&
@@ -169,24 +188,6 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   };
 
   const creatorId = editingProject ? editingProject.createdBy : currentUser.id;
-
-  // Filtrado de usuarios: al crear nuevo proyecto NO se muestra ninguno si la búsqueda está vacía
-  const filteredUsers = useMemo(() => {
-    const q = memberFilter.trim().toLowerCase();
-    if (!q) {
-      if (isEditing) {
-        // En modo edición, mostrar únicamente los miembros ya vinculados al proyecto
-        return users.filter((u) => selectedMembers.includes(u.id));
-      }
-      // Al crear nuevo proyecto, lista vacía hasta que el usuario empiece a buscar
-      return [];
-    }
-    return users.filter(
-      (u) =>
-        u.isActive &&
-        (u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-    );
-  }, [users, memberFilter, isEditing, selectedMembers]);
 
   return (
     <div

@@ -41,8 +41,6 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   const nowBogota = new Date().toISOString();
   const currentMonthName = formatBogotaMonthYear(nowBogota);
   const generationDate = formatBogotaDateTime(nowBogota);
@@ -68,14 +66,6 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
     });
   }, [tasks, currentYearMonth]);
 
-  // General statistics
-  const totalManaged = monthTasks.length;
-  const totalCompleted = monthTasks.filter((t) => t.status === 'finalizado').length;
-  const totalInProgress = monthTasks.filter((t) => t.status === 'trabajando').length;
-  const totalPending = monthTasks.filter((t) => t.status === 'iniciado').length;
-  const completionRate =
-    totalManaged > 0 ? Math.round((totalCompleted / totalManaged) * 100) : 0;
-
   // Breakdown per user
   const userReports = useMemo(() => {
     return users.map((u) => {
@@ -96,6 +86,16 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
       };
     });
   }, [monthTasks, users]);
+
+  if (!isOpen) return null;
+
+  // General statistics
+  const totalManaged = monthTasks.length;
+  const totalCompleted = monthTasks.filter((t) => t.status === 'finalizado').length;
+  const totalInProgress = monthTasks.filter((t) => t.status === 'trabajando').length;
+  const totalPending = monthTasks.filter((t) => t.status === 'iniciado').length;
+  const completionRate =
+    totalManaged > 0 ? Math.round((totalCompleted / totalManaged) * 100) : 0;
 
   // Print handler
   const handlePrint = () => {
