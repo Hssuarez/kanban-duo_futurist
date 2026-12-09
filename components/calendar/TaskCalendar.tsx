@@ -27,6 +27,7 @@ import {
   List,
   Plus,
   X,
+  Upload,
 } from 'lucide-react';
 
 interface TaskCalendarProps {
@@ -36,6 +37,7 @@ interface TaskCalendarProps {
   onOpenNewTask?: () => void;
   onOpenEditTask?: (task: Task) => void;
   onUpdateTaskDueDate?: (taskId: string, newDueDate: string) => void;
+  onOpenImportTasks?: () => void;
 }
 
 type CalendarViewMode = 'month' | 'week' | 'day';
@@ -47,6 +49,7 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({
   onOpenNewTask,
   onOpenEditTask,
   onUpdateTaskDueDate,
+  onOpenImportTasks,
 }) => {
   const [viewMode, setViewMode] = useState<CalendarViewMode>('month');
 
@@ -466,6 +469,18 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({
               Día
             </button>
           </div>
+
+          {onOpenImportTasks && (
+            <button
+              type="button"
+              onClick={onOpenImportTasks}
+              title="Importar cronograma de tareas por día al calendario"
+              className="px-2.5 py-1.5 text-xs font-medium text-cyan-300 hover:text-white bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/30 hover:border-cyan-400/60 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer active:scale-[0.98]"
+            >
+              <Upload className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Importar</span>
+            </button>
+          )}
         </div>
       </div>
 

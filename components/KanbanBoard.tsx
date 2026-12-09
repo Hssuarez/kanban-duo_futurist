@@ -18,6 +18,7 @@ import {
 import {
   getTasks,
   createTask,
+  createTasksBatch,
   updateTask,
   deleteTask,
   getUsers,
@@ -47,6 +48,8 @@ import { TaskCalendar } from './calendar/TaskCalendar';
 import { TaskDashboard } from './dashboard/TaskDashboard';
 import { ProjectModal } from './project/ProjectModal';
 import { ProjectReportModal } from './project/ProjectReportModal';
+import { ImportTasksModal } from './project/ImportTasksModal';
+import { ImportedTaskDraft } from '@/lib/scheduleImporter';
 import { NoProjectsView } from './project/NoProjectsView';
 import { AmbientNetworkBackground } from './ui/AmbientNetworkBackground';
 import { CommandPalette } from './command/CommandPalette';
@@ -54,7 +57,7 @@ import { NotificationToasts } from './notifications/NotificationToasts';
 import { addNotification, evaluateDailyBriefing } from '@/lib/notifications';
 import { initPresence } from '@/lib/presence';
 import { startPomodoro } from '@/lib/pomodoro';
-import { Filter, Tag as TagIcon, X, FileBarChart } from 'lucide-react';
+import { Filter, Tag as TagIcon, X, FileBarChart, Upload } from 'lucide-react';
 import { HabitCoreSubView } from '@/lib/habitTypes';
 import { AppSidebar } from './navigation/AppSidebar';
 import { HabitDashboard } from './habits/HabitDashboard';
@@ -89,6 +92,7 @@ export const KanbanBoard: React.FC = () => {
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isProjectReportOpen, setIsProjectReportOpen] = useState(false);
+  const [isImportTasksModalOpen, setIsImportTasksModalOpen] = useState(false);
 
   // Load and refresh data
   const refreshData = useCallback(() => {
@@ -301,6 +305,51 @@ export const KanbanBoard: React.FC = () => {
     if (!sessionUser) return;
     await deleteProject(projId, sessionUser);
     refreshData();
+  };
+
+  const handleImportTasks = async (
+    targetProjectId: string,
+    drafts: ImportedTaskDraft[]
+  ) => {
+    if (!sessionUser || drafts.length === 0) return;
+
+    const targetProject = accessibleProjects.find((p) => p.id === targetProjectId) || activeProject;
+    const resolvedProjectId = targetProject?.id || targetProjectId;
+
+    const payload = drafts.map((d) => ({
+      projectId: resolvedProjectId,
+      title: d.title.trim(),
+      description: d.description,
+      priority: d.priority,
+      status: d.status,
+      assignedTo: d.assignedTo || sessionUser.id,
+      createdBy: sessionUser.id,
+      dueDate: d.dueDate,
+      observations: `Importado desde cronograma (${d.dayLabel}).`,
+    }));
+
+    const created = await createTasksBatch(payload, sessionUser, targetProject?.name);
+
+    if (resolvedProjectId && resolvedProjectId !== activeProject?.id) {
+      handleSelectProject(resolvedProjectId);
+    }
+
+    if (created.some((t) => t.assignedTo !== sessionUser.id) && spaceFilter === 'mine') {
+      setSpaceFilter('all');
+    }
+
+    addNotification({
+      type: 'task_created',
+      title: 'Cronograma importado',
+      message: `${sessionUser.name} importó ${created.length} tareas en "${targetProject?.name || 'el proyecto'}"`,
+      projectId: resolvedProjectId,
+      userId: 'all',
+      actorName: sessionUser.name,
+      actorAvatar: sessionUser.avatar,
+    });
+
+    refreshData();
+    setCurrentView('calendar');
   };
 
   // Iniciar sesión de enfoque Pomodoro (25m)
@@ -744,6 +793,17 @@ export const KanbanBoard: React.FC = () => {
                   <span className="hidden sm:inline">Reporte</span>
                 </button>
 
+                {/* Import Schedule Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsImportTasksModalOpen(true)}
+                  className="px-2.5 py-1 text-xs font-medium text-cyan-300 hover:text-white bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/30 hover:border-cyan-400/50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+                  title="Importar cronograma de tareas al calendario"
+                >
+                  <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                  <span className="hidden sm:inline">Importar</span>
+                </button>
+
                 <h2 className="text-xs sm:text-sm font-medium text-zinc-300 flex items-center gap-1.5 truncate">
                   <span className="truncate">
                     {spaceFilter === 'mine' && (
@@ -859,6 +919,7 @@ export const KanbanBoard: React.FC = () => {
                 onOpenNewTask={() => handleOpenAddNew('iniciado')}
                 onOpenEditTask={handleOpenEdit}
                 onUpdateTaskDueDate={handleUpdateTaskDueDate}
+                onOpenImportTasks={() => setIsImportTasksModalOpen(true)}
               />
             </div>
           )
@@ -945,6 +1006,17 @@ export const KanbanBoard: React.FC = () => {
         project={activeProject}
         tasks={projectTasks}
         users={users}
+      />
+
+      {/* Bulk Schedule Import Modal */}
+      <ImportTasksModal
+        isOpen={isImportTasksModalOpen}
+        onClose={() => setIsImportTasksModalOpen(false)}
+        projects={accessibleProjects}
+        activeProject={activeProject}
+        users={users}
+        currentUser={sessionUser}
+        onImportTasks={handleImportTasks}
       />
 
       {/* Global Command Palette HUD (Ctrl+K / Cmd+K) */}

@@ -1847,6 +1847,119 @@ export async function createTask(
   return newTask;
 }
 
+export async function createTasksBatch(
+  tasksData: Array<Omit<Task, 'id' | 'createdAt' | 'updatedAt'> & { observations?: string }>,
+  actorUser: User,
+  projectName?: string
+): Promise<Task[]> {
+  if (!tasksData || tasksData.length === 0) return [];
+
+  const existingTasks = getTasks();
+  const baseTs = Date.now();
+  const fallbackProjectId = getActiveProjectId();
+
+  const newTasks: Task[] = tasksData.map((item, idx) => {
+    const nowIso = new Date(baseTs + idx).toISOString();
+    const startedAt =
+      item.status === 'iniciado' || item.status === 'trabajando'
+        ? item.startedAt || nowIso
+        : item.startedAt || undefined;
+    const completedAt =
+      item.status === 'finalizado'
+        ? item.completedAt || nowIso
+        : undefined;
+
+    return {
+      ...item,
+      projectId: item.projectId || fallbackProjectId,
+      id: `task-${baseTs}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      startedAt,
+      completedAt,
+    };
+  });
+
+  // 1. Guardar en localStorage en una sola operación
+  saveTasks([...newTasks, ...existingTasks]);
+
+  // 2. Guardar histórico local en una sola operación
+  const historyRecords: TaskStatusHistory[] = newTasks.map((t, idx) => ({
+    id: `hist-${baseTs}-${idx}-${Math.random().toString(36).substring(2, 6)}`,
+    taskId: t.id,
+    previousStatus: null,
+    newStatus: t.status,
+    changedBy: actorUser.id,
+    changedByName: actorUser.name,
+    createdAt: t.createdAt,
+    observations: tasksData[idx]?.observations || 'Tarea importada desde cronograma.',
+  }));
+
+  try {
+    const localHistory = getLocalStatusHistory();
+    saveLocalStatusHistory([...localHistory, ...historyRecords]);
+  } catch (err) {
+    console.warn('Error guardando histórico local en lote:', err);
+  }
+
+  // 3. Sincronizar en lote con Supabase
+  const client = await getOrInitSupabase();
+  if (client) {
+    try {
+      const taskPayloads = newTasks.map((t) => ({
+        id: t.id,
+        project_id: t.projectId || 'proj-default',
+        title: t.title,
+        description: t.description || '',
+        status: t.status,
+        priority: t.priority,
+        assigned_to: t.assignedTo,
+        created_by: t.createdBy,
+        due_date: t.dueDate || null,
+        created_at: t.createdAt,
+        updated_at: t.updatedAt,
+        started_at: t.startedAt || null,
+        completed_at: t.completedAt || null,
+      }));
+      const { error } = await client.from('tasks').insert(taskPayloads);
+      if (error) {
+        console.warn('Error creando tareas en lote en Supabase:', error);
+      } else {
+        const historyPayloads = historyRecords.map((h) => ({
+          id: h.id,
+          task_id: h.taskId,
+          previous_status: h.previousStatus,
+          new_status: h.newStatus,
+          changed_by: h.changedBy || null,
+          changed_by_name: h.changedByName,
+          created_at: h.createdAt,
+          observations: h.observations || null,
+        }));
+        const { error: histErr } = await client.from('task_status_history').insert(historyPayloads);
+        if (histErr) {
+          console.warn('Error guardando histórico en lote en Supabase:', histErr);
+        }
+      }
+    } catch (err) {
+      console.warn('Fallo de red creando tareas en lote en Supabase:', err);
+    }
+  }
+
+  // 4. Registrar un solo log de actividad consolidado
+  try {
+    logActivity({
+      userId: actorUser.id,
+      userName: actorUser.name,
+      action: `importó ${newTasks.length} ${newTasks.length === 1 ? 'tarea' : 'tareas'} al calendario`,
+      taskTitle: projectName || newTasks[0].title,
+    });
+  } catch (err) {
+    console.warn('Error registrando log de actividad en lote:', err);
+  }
+
+  return newTasks;
+}
+
 export async function updateTask(
   id: string,
   updates: Partial<Task> & { observations?: string },
