@@ -289,6 +289,14 @@ async function handleMigration() {
         ALTER TABLE IF EXISTS public.projects 
         ADD COLUMN IF NOT EXISTS pending_member_ids JSONB DEFAULT '[]'::jsonb;
 
+        -- 11b. Columnas enriquecidas en Tasks (comentarios, subtareas, etiquetas, adjuntos, tiempo)
+        ALTER IF EXISTS public.tasks
+        ADD COLUMN IF NOT EXISTS subtasks JSONB,
+        ADD COLUMN IF NOT EXISTS tags JSONB,
+        ADD COLUMN IF NOT EXISTS comments JSONB,
+        ADD COLUMN IF NOT EXISTS attachments JSONB,
+        ADD COLUMN IF NOT EXISTS time_spent_seconds INTEGER;
+
         -- Índices Habit Core y Retos
         CREATE INDEX IF NOT EXISTS idx_habits_user ON public.habits(user_id);
         CREATE INDEX IF NOT EXISTS idx_habit_logs_composite ON public.habit_logs(habit_id, user_id, date_key);

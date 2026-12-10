@@ -437,8 +437,60 @@ export async function syncCloudTasks(): Promise<Task[]> {
     }
     if (data) {
       const currentTasks = getTasks();
+      const backfillQueue: Array<{ id: string; payload: Record<string, unknown> }> = [];
+
       const mapped: Task[] = data.map((t) => {
         const local = currentTasks.find((lt) => lt.id === t.id);
+
+        const cloudComments = Array.isArray(t.comments) ? t.comments : null;
+        const cloudSubtasks = Array.isArray(t.subtasks) ? t.subtasks : null;
+        const cloudTags = Array.isArray(t.tags) ? t.tags : null;
+        const cloudAttachments = Array.isArray(t.attachments) ? t.attachments : null;
+        const cloudTime = typeof t.time_spent_seconds === 'number' ? t.time_spent_seconds : null;
+
+        const resolvedComments =
+          cloudComments !== null
+            ? (cloudComments.length > 0 || !local?.comments?.length ? cloudComments : local.comments)
+            : local?.comments;
+        const resolvedSubtasks =
+          cloudSubtasks !== null
+            ? (cloudSubtasks.length > 0 || !local?.subtasks?.length ? cloudSubtasks : local.subtasks)
+            : local?.subtasks;
+        const resolvedTags =
+          cloudTags !== null
+            ? (cloudTags.length > 0 || !local?.tags?.length ? cloudTags : local.tags)
+            : local?.tags;
+        const resolvedAttachments =
+          cloudAttachments !== null
+            ? (cloudAttachments.length > 0 || !local?.attachments?.length ? cloudAttachments : local.attachments)
+            : local?.attachments;
+        const resolvedTime =
+          cloudTime !== null && (cloudTime > 0 || !local?.timeSpentSeconds)
+            ? cloudTime
+            : local?.timeSpentSeconds;
+
+        // If local device has rich data that cloud is missing, queue a silent backfill
+        const needsBackfill =
+          (cloudComments === null && Array.isArray(local?.comments) && local.comments.length > 0) ||
+          (cloudSubtasks === null && Array.isArray(local?.subtasks) && local.subtasks.length > 0) ||
+          (cloudTags === null && Array.isArray(local?.tags) && local.tags.length > 0) ||
+          (cloudAttachments === null && Array.isArray(local?.attachments) && local.attachments.length > 0) ||
+          (cloudTime === null && typeof local?.timeSpentSeconds === 'number' && local.timeSpentSeconds > 0);
+
+        if (needsBackfill && local) {
+          const bfPayload: Record<string, unknown> = {};
+          if (local.comments?.length) bfPayload.comments = local.comments;
+          if (local.subtasks?.length) bfPayload.subtasks = local.subtasks;
+          if (local.tags?.length) bfPayload.tags = local.tags;
+          if (local.attachments?.length) bfPayload.attachments = local.attachments;
+          if (typeof local.timeSpentSeconds === 'number' && local.timeSpentSeconds > 0) {
+            bfPayload.time_spent_seconds = local.timeSpentSeconds;
+          }
+          if (Object.keys(bfPayload).length > 0) {
+            backfillQueue.push({ id: t.id, payload: bfPayload });
+          }
+        }
+
         return {
           id: t.id,
           projectId: t.project_id || 'proj-default',
@@ -453,15 +505,22 @@ export async function syncCloudTasks(): Promise<Task[]> {
           completedAt: t.completed_at || undefined,
           createdAt: t.created_at,
           updatedAt: t.updated_at,
-          subtasks: t.subtasks || local?.subtasks,
-          tags: t.tags || local?.tags,
-          comments: t.comments || local?.comments,
-          attachments: t.attachments || local?.attachments,
-          timeSpentSeconds: t.time_spent_seconds || local?.timeSpentSeconds,
+          subtasks: resolvedSubtasks,
+          tags: resolvedTags,
+          comments: resolvedComments,
+          attachments: resolvedAttachments,
+          timeSpentSeconds: resolvedTime,
         };
       });
       localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(mapped));
       notifySync('tasks');
+
+      if (backfillQueue.length > 0) {
+        Promise.allSettled(
+          backfillQueue.map((item) => client.from('tasks').update(item.payload).eq('id', item.id))
+        ).catch(() => {});
+      }
+
       return mapped;
     }
   } catch (err) {
@@ -1794,7 +1853,7 @@ export async function createTask(
   const client = await getOrInitSupabase();
   if (client) {
     try {
-      const payload: Record<string, unknown> = {
+      const basePayload: Record<string, unknown> = {
         id: newTask.id,
         project_id: newTask.projectId || 'proj-default',
         title: newTask.title,
@@ -1809,9 +1868,21 @@ export async function createTask(
         started_at: newTask.startedAt || null,
         completed_at: newTask.completedAt || null,
       };
-      const { error } = await client.from('tasks').insert(payload);
+      const richPayload: Record<string, unknown> = {
+        ...basePayload,
+        subtasks: newTask.subtasks || [],
+        tags: newTask.tags || [],
+        comments: newTask.comments || [],
+        attachments: newTask.attachments || [],
+        time_spent_seconds: newTask.timeSpentSeconds ?? 0,
+      };
+
+      const { error } = await client.from('tasks').insert(richPayload);
       if (error) {
-        console.warn('Error creando tarea en Supabase:', error);
+        const { error: fallbackErr } = await client.from('tasks').insert(basePayload);
+        if (fallbackErr) {
+          console.warn('Error creando tarea en Supabase:', fallbackErr);
+        }
       }
     } catch (err) {
       console.warn('Fallo de red creando tarea en Supabase:', err);
@@ -2018,22 +2089,36 @@ export async function updateTask(
 
   const client = await getOrInitSupabase();
   if (client) {
-    const payload: Record<string, unknown> = {
+    const basePayload: Record<string, unknown> = {
       updated_at: updatedTask.updatedAt,
     };
-    if (updates.projectId !== undefined) payload.project_id = updates.projectId;
-    if (updates.title !== undefined) payload.title = updates.title;
-    if (updates.description !== undefined) payload.description = updates.description;
-    if (updates.status !== undefined) payload.status = updates.status;
-    if (updates.priority !== undefined) payload.priority = updates.priority;
-    if (updates.assignedTo !== undefined) payload.assigned_to = updates.assignedTo;
-    if (updates.dueDate !== undefined) payload.due_date = updates.dueDate;
-    if (startedAt !== undefined) payload.started_at = startedAt || null;
-    if (completedAt !== undefined) payload.completed_at = completedAt || null;
+    if (updates.projectId !== undefined) basePayload.project_id = updates.projectId;
+    if (updates.title !== undefined) basePayload.title = updates.title;
+    if (updates.description !== undefined) basePayload.description = updates.description;
+    if (updates.status !== undefined) basePayload.status = updates.status;
+    if (updates.priority !== undefined) basePayload.priority = updates.priority;
+    if (updates.assignedTo !== undefined) basePayload.assigned_to = updates.assignedTo;
+    if (updates.dueDate !== undefined) basePayload.due_date = updates.dueDate;
+    if (startedAt !== undefined) basePayload.started_at = startedAt || null;
+    if (completedAt !== undefined) basePayload.completed_at = completedAt || null;
 
-    const { error } = await client.from('tasks').update(payload).eq('id', id);
+    const richPayload: Record<string, unknown> = { ...basePayload };
+    if (updates.subtasks !== undefined) richPayload.subtasks = updates.subtasks;
+    if (updates.tags !== undefined) richPayload.tags = updates.tags;
+    if (updates.comments !== undefined) richPayload.comments = updates.comments;
+    if (updates.attachments !== undefined) richPayload.attachments = updates.attachments;
+    if (updates.timeSpentSeconds !== undefined) richPayload.time_spent_seconds = updates.timeSpentSeconds;
+
+    const { error } = await client.from('tasks').update(richPayload).eq('id', id);
     if (error) {
-      console.warn('Error actualizando tarea en Supabase:', error);
+      if (Object.keys(richPayload).length > Object.keys(basePayload).length) {
+        const { error: fallbackErr } = await client.from('tasks').update(basePayload).eq('id', id);
+        if (fallbackErr) {
+          console.warn('Error actualizando tarea en Supabase:', fallbackErr);
+        }
+      } else {
+        console.warn('Error actualizando tarea en Supabase:', error);
+      }
     }
   }
 
