@@ -370,6 +370,29 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         </div>
       )}
 
+      {/* Latest Comment Preview (visible directly without editing) */}
+      {task.comments && task.comments.length > 0 && (() => {
+        const latestComment = task.comments[task.comments.length - 1];
+        return (
+          <div className="mb-2.5 p-2 rounded-lg bg-amber-950/20 border border-amber-500/20 text-[11px] space-y-0.5">
+            <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono text-amber-300/90">
+              <span className="flex items-center gap-1 truncate font-semibold">
+                <MessageSquare className="w-2.5 h-2.5 shrink-0" />
+                {latestComment.userName?.split(' ')[0] || 'Nota'}
+              </span>
+              {task.comments.length > 1 && (
+                <span className="text-[9px] text-amber-400/70 shrink-0">
+                  +{task.comments.length - 1} más
+                </span>
+              )}
+            </div>
+            <p className="text-zinc-300 line-clamp-2 leading-snug break-words">
+              {latestComment.content}
+            </p>
+          </div>
+        );
+      })()}
+
       {/* Task Footer: Assignee, Indicators & Due Date */}
       <div className="flex items-center justify-between pt-2 border-t border-white/[0.04] text-xs">
         {/* Assignee & Indicators */}

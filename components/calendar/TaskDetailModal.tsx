@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Task, User, TaskStatusHistory, TaskStatus } from '@/lib/types';
 import { getTaskStatusHistory } from '@/lib/storage';
 import {
@@ -47,6 +48,11 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
 }) => {
   const [history, setHistory] = useState<TaskStatusHistory[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !task) return;
@@ -69,7 +75,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !task) return null;
+  if (!isOpen || !task || !mounted || typeof document === 'undefined') return null;
 
   const assignedUser = users.find((u) => u.id === task.assignedTo);
   const createdByUser = users.find((u) => u.id === task.createdBy);
@@ -117,10 +123,10 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     task.completedAt || undefined
   );
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[60] overflow-y-auto bg-black/80 backdrop-blur-md p-3 sm:p-6 flex min-h-full items-start sm:items-center justify-center font-sans"
+      className="fixed inset-0 z-[90] overflow-y-auto bg-black/80 backdrop-blur-md p-3 sm:p-6 flex min-h-full items-start sm:items-center justify-center font-sans"
     >
       <div
         className="relative w-full max-w-2xl sm:max-w-3xl my-auto bg-zinc-950 border border-white/[0.1] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] animate-modal-enter"
@@ -510,6 +516,7 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
